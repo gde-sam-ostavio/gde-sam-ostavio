@@ -943,11 +943,11 @@ function shareBackup(){
   navigator.share({ files:[file], title: name }).then(()=>{
     markBackupDone(); render();
     const hintEl = document.getElementById('lastBackupHint');
-    if(hintEl) hintEl.textContent = 'Poslednji bekap: '+lastBackupDisplay();
+    if(hintEl) hintEl.textContent = 'Poslednja: '+lastBackupDisplay();
     showBanner('Kopija je podeljena.', 'info');
   }).catch(err=>{
     if(err && err.name==='AbortError') return;
-    if(err && err.name==='NotAllowedError'){ showBanner('Telefon odbija deljenje kopije ('+fmtMB(file.size)+'). Koristi „Sačuvaj kopiju na telefon“.'); return; }
+    if(err && err.name==='NotAllowedError'){ showBanner('Telefon odbija deljenje kopije ('+fmtMB(file.size)+'). Koristi „Rezervna kopija - izvezi“.'); return; }
     showBanner('Deljenje nije uspelo: '+(err && err.message ? err.message : err));
   });
 }
@@ -966,21 +966,111 @@ function persistHintText(){
                           : 'Chrome nije odobrio trajno čuvanje — redovno pravi rezervnu kopiju.';
 }
 requestPersistentStorage();
-function exportBackup(){
-  const blob = backupBlob('application/json');
+/* v17 (Zoran 1.12., uzor Zakazivanje v31 / Apoteka v60): „Fascikla za kopiju“ se bira jednom (showDirectoryPicker, Chrome za Android od 132);
+   izvoz ide pravo u nju, čuvaju se poslednje BACKUP_KEEP kopije. Dozvola se traži odmah na dodir (Chrome traži svež dodir).
+   Bez fascikle ili kad ona nije dostupna → preuzimanje. Fascikla se pamti u maloj bazi gso-uredjaj (ne ide u kopiju). */
+const BACKUP_KEEP = 3;
+const BACKUP_NAME_RE = /^gde-sam-ostavio-kopija-\d{4}-\d{2}-\d{2}\.json$/;
+let backupDirHandle = null;
+function backupDirSupported(){ return 'showDirectoryPicker' in window; }
+function gsoDevDb(){
+  return new Promise((res, rej)=>{
+    const r = indexedDB.open('gso-uredjaj', 1);
+    r.onupgradeneeded = ()=>r.result.createObjectStore('kv');
+    r.onsuccess = ()=>res(r.result); r.onerror = ()=>rej(r.error);
+  });
+}
+async function backupDirSave(h){
+  const db = await gsoDevDb();
+  await new Promise((res, rej)=>{ const tx = db.transaction('kv','readwrite'); const st = tx.objectStore('kv');
+    if(h) st.put(h, 'fascikla'); else st.delete('fascikla'); tx.oncomplete = res; tx.onerror = ()=>rej(tx.error); });
+  db.close();
+}
+async function backupDirLoad(){
+  if(!backupDirSupported() || !window.indexedDB) return;
+  try{
+    const db = await gsoDevDb();
+    backupDirHandle = await new Promise((res, rej)=>{ const r = db.transaction('kv').objectStore('kv').get('fascikla');
+      r.onsuccess = ()=>res(r.result || null); r.onerror = ()=>rej(r.error); });
+    db.close();
+  }catch(e){ console.error(e); backupDirHandle = null; }
+  refreshBackupDirRow();
+}
+backupDirLoad();
+async function chooseBackupDir(){
+  try{
+    const h = await window.showDirectoryPicker({ mode:'readwrite', id:'gso-kopija' });
+    backupDirHandle = h;
+    await backupDirSave(h);
+    showBanner('Fascikla izabrana: '+h.name, 'info');
+  }catch(e){
+    if(e && e.name !== 'AbortError'){ console.error(e); logError('Fascikla za kopiju', e && e.message ? e.message : e); showBanner('Fascikla nije izabrana.'); }
+  }
+  refreshBackupDirRow();
+}
+async function forgetBackupDir(){
+  backupDirHandle = null;
+  try{ await backupDirSave(null); }catch(e){ console.error(e); }
+  showBanner('Rezervna kopija ide ponovo preko preuzimanja.', 'info');
+  refreshBackupDirRow();
+}
+function backupDirSub(){ return backupDirHandle ? backupDirHandle.name : 'Nije izabrana (preuzimanje)'; }
+function refreshBackupDirRow(){
+  const el = document.querySelector('#backupDirTile .tile-sub');
+  if(el) el.textContent = backupDirSub();
+  const f = document.getElementById('backupDirForget');
+  if(f) f.style.display = backupDirHandle ? '' : 'none';
+}
+async function ensureDirPermission(dir){
+  try{
+    let perm = await dir.queryPermission({ mode:'readwrite' });
+    if(perm !== 'granted') perm = await dir.requestPermission({ mode:'readwrite' });
+    return perm === 'granted';
+  }catch(e){ console.error(e); return false; }
+}
+async function writeBackupToDir(dir, blob, fileName){
+  const fh = await dir.getFileHandle(fileName, { create:true });
+  const w = await fh.createWritable();
+  await w.write(blob);
+  await w.close();
+  try{
+    const names = [];
+    for await (const [name, h] of dir.entries()){ if(h.kind === 'file' && BACKUP_NAME_RE.test(name)) names.push(name); }
+    names.sort().reverse();
+    for(const old of names.slice(BACKUP_KEEP)) await dir.removeEntry(old);
+  }catch(e){ console.error(e); }
+}
+function downloadBackup(blob, fileName){
   const url = URL.createObjectURL(blob);
   const a = document.createElement('a');
-  a.href = url;
-  a.download = backupShareName().replace(/\.txt$/, '.json');
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  setTimeout(()=>URL.revokeObjectURL(url), 1000);
-  markBackupDone();
-  render();
-  const hintEl = document.getElementById('lastBackupHint');
-  if(hintEl) hintEl.textContent = 'Poslednji bekap: '+lastBackupDisplay();
-  showBanner('Kopija ('+fmtMB(blob.size)+') je u Preuzimanjima — prebaci je na Google Drive.', 'info');
+  a.href = url; a.download = fileName;
+  document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  setTimeout(()=>URL.revokeObjectURL(url), 2000);
+}
+let _backupBusy = false;
+async function exportBackup(){
+  if(_backupBusy) return;
+  _backupBusy = true;
+  try{
+    const dirOk = backupDirHandle ? await ensureDirPermission(backupDirHandle) : false;
+    const blob = backupBlob('application/json');
+    let msg;
+    if(backupDirHandle && dirOk){
+      const fileName = 'gde-sam-ostavio-kopija-'+todayISO()+'.json';   /* u fascikli jedna po danu (poslednje 3) */
+      try{ await writeBackupToDir(backupDirHandle, blob, fileName); msg = 'Kopija ('+fmtMB(blob.size)+') upisana u „'+backupDirHandle.name+'“.'; }
+      catch(e){ console.error(e); logError('Rezervna kopija u fasciklu', e && e.message ? e.message : e); downloadBackup(blob, backupShareName().replace(/\.txt$/, '.json')); msg = 'Fascikla nije dostupna — kopija sačuvana preuzimanjem.'; }
+    }else{
+      downloadBackup(blob, backupShareName().replace(/\.txt$/, '.json'));
+      msg = backupDirHandle ? 'Fascikla nije dostupna — kopija sačuvana preuzimanjem.' : 'Kopija ('+fmtMB(blob.size)+') je u Preuzimanjima — prebaci je na Google Drive.';
+    }
+    markBackupDone();
+    render();
+    const hintEl = document.getElementById('lastBackupHint');
+    if(hintEl) hintEl.textContent = 'Poslednja: '+lastBackupDisplay();
+    showBanner(msg, 'info');
+  }catch(e){
+    console.error(e); logError('Rezervna kopija', e && e.message ? e.message : e); showBanner('Rezervna kopija nije uspela.');
+  }finally{ _backupBusy = false; }
 }
 function triggerImportBackup(){
   const inp = document.getElementById('backupFileInput');
@@ -1728,7 +1818,7 @@ function confirmDeleteItem(id, swapFromFn){
 }
 
 /* ---------- ADD / EDIT FORM (draft-based, da ne izgubi unos pri osvezavanju zbog fotografije) ---------- */
-const APP_VERSION = 16; /* svaka objava: +1, isti broj u linku ?v=N i u keš imenu sw.js */
+const APP_VERSION = 17; /* svaka objava: +1, isti broj u linku ?v=N i u keš imenu sw.js */
 /* MODUL ai-dnevnik v1 — izvor: Arhiva v174 (Podešavanja → AI obrada: trošak i poslednje obrade, probano 20.10.2026.)
 Upotreba (uz modul gemini v2):
   const log = [], t0 = Date.now();
@@ -3272,19 +3362,22 @@ function openSettingsSub(key){
   } else if(key==='backup'){
     title='Rezervna kopija';
     const sz = backupSizeEst(), small = sz <= SHARE_MAX_BYTES;
-    body='<div class="modal-actions" style="margin-bottom:6px;"><button class="save-btn" id="saveBackupBtn" onclick="exportBackup()">Sačuvaj kopiju na telefon</button></div>'+
-      '<div class="field-hint" id="backupSizeHint">Kopija: oko '+fmtMB(sz)+', sa svim slikama. Ide u Preuzimanja (Download); odatle je prebaci na Google Drive: Drive → ＋ → Otpremi → Download → izaberi fajl.</div>'+
-      '<div class="modal-actions" style="margin:12px 0 10px;">'+
-      ((canShareBackup() && small) ? '<button class="cancel-btn" style="flex:1;" id="shareBackupBtn" onclick="shareBackup()">Podeli (Drive, mejl…)</button>' : '')+
-      '<button class="cancel-btn" style="flex:1;" onclick="triggerImportBackup()">Uvezi kopiju</button>'+
-      '</div>'+
-      ((canShareBackup() && !small) ? '<div class="field-hint" id="shareTooBigHint">„Podeli“ je sklonjeno: kopija je veća od 45 MB, a veliku kopiju telefon odbija kroz meni za deljenje.</div>' : '')+
+    const hint = (x, id)=>'<div class="field-hint"'+(id?' id="'+id+'"':'')+' style="margin:6px 4px 14px;">'+x+'</div>';
+    const tid = (html, id)=>html.replace('<button ', '<button id="'+id+'" ');
+    body=tid(settingsTile('💾','Rezervna kopija - izvezi','Poslednja: '+lastBackupDisplay(),'exportBackup()').replace('class="tile-sub"','class="tile-sub" id="lastBackupHint"'), 'saveBackupBtn')+
+      ((canShareBackup() && small) ? tid(settingsTile('📤','Rezervna kopija - podeli','Google Drive, mejl…','shareBackup()'), 'shareBackupBtn') : '')+
+      settingsTile('📂','Rezervna kopija - uvezi','','triggerImportBackup()')+
       '<input type="file" id="backupFileInput" accept=".json,.txt,application/json,text/plain" style="display:none" onchange="handleImportFile(this)">'+
-      '<div class="field-hint" id="lastBackupHint">Poslednji bekap: '+lastBackupDisplay()+'</div>'+
-      '<div class="field" style="margin-top:14px;"><label>Podseti me na svakih (dana) bez bekapa</label>'+
-      daysFieldHtml('backupIntervalInput', getBackupIntervalDays())+'</div>'+
-      '<div class="field-hint">Kad prođe ovoliko dana od poslednjeg bekapa, gore na vrhu će se pojaviti podsetnik.</div>'+
-      '<div class="field-hint" id="persistHint" style="margin-top:18px;">'+persistHintText()+'</div>';
+      hint('Kopija: oko '+fmtMB(sz)+', sa svim slikama. Bez fascikle ide u Preuzimanja (Download); odatle je prebaci na Google Drive: Drive → ＋ → Otpremi → Download → izaberi fajl. „Podeli“ šalje kopiju van telefona.', 'backupSizeHint')+
+      ((canShareBackup() && !small) ? hint('„Podeli“ je sklonjeno: kopija je veća od 45 MB, a veliku kopiju telefon odbija kroz meni za deljenje.', 'shareTooBigHint') : '')+
+      (backupDirSupported() ?
+        tid(settingsTile('📁','Fascikla za kopiju', backupDirSub(), 'chooseBackupDir()'), 'backupDirTile')+
+        tid(settingsTile('↩️','Ne koristi fasciklu (preuzimanje)', '', 'forgetBackupDir()'), 'backupDirForget').replace('<button ', '<button'+(backupDirHandle?'':' style="display:none"')+' ')+
+        hint('Kad je fascikla izabrana, izvoz ide pravo u nju (Chrome jednom pita „Dozvoli“). Čuvaju se poslednje '+BACKUP_KEEP+' kopije, starije se same brišu.')
+      : '')+
+      '<div class="field"><label>Podseti me na svakih (dana)</label>'+daysFieldHtml('backupIntervalInput', getBackupIntervalDays())+'</div>'+
+      hint('Kad prođe ovoliko dana od poslednje rezervne kopije, gore će se pojaviti podsetnik.')+
+      '<div class="field-hint" id="persistHint">'+persistHintText()+'</div>';
   } else if(key==='errlog'){
     title='Dnevnik grešaka';
     body=errLogBodyHtml();
@@ -3468,7 +3561,7 @@ function openHelpScreen(){
     { t:'Izmena podataka', c:'Dodir na polje: stari tekst se vidi osenčen, a kucanjem ili glasom upisuješ novo. Drugi dodir vraća stari tekst za izmenu dela. Taster za brisanje u praznom polju vraća na prethodno polje.' },
     { t:'Brisanje i korpa', c:'Povuci stvar ulevo → crveno dugme „Izbriši“, ili Obriši dole u kartici, ili više njih odjednom: dug pritisak → označi → Izbriši. Obrisano ide u korpu (Podešavanja → Korpa) i čeka zadati broj dana (podrazumevano 30), pa se samo trajno briše. U korpi izabereš stvari, pa „Vrati“ (sa svim podacima i slikama) ili „Obriši trajno“.' },
     { t:'Obaveštenja', c:'Poruke se pojavljuju gore: zeleno kad je nešto urađeno, crveno kad nije uspelo. Nestanu same.' },
-    { t:'Rezervna kopija', c:'Podaci se čuvaju samo u Chrome-u na ovom telefonu: kad se obrišu podaci sajta, nestaju. Podešavanja → Rezervna kopija: „Sačuvaj kopiju na telefon“ pravi jedan fajl sa svim stvarima i slikama u Preuzimanjima (Download); ime ima datum i vreme. Odatle ga prebaci na Google Drive (Drive → ＋ → Otpremi → Download → izaberi fajl), da kopija bude i van telefona. Dok je kopija manja od 45 MB, „Podeli“ je šalje pravo na Drive ili mejlom; veću telefon ne pušta kroz meni za deljenje, pa se tada „Podeli“ ne prikazuje. „Uvezi kopiju“ vraća podatke iz kopije (.json ili .txt). Korpa i Gemini ključ ne ulaze u kopiju. Ako upis u memoriju telefona ikad ne uspe, gore odmah piše crveno „NIJE SAČUVANO!“.' },
+    { t:'Rezervna kopija', c:'Podaci se čuvaju samo u Chrome-u na ovom telefonu: kad se obrišu podaci sajta, nestaju. Podešavanja → Rezervna kopija: „Rezervna kopija - izvezi“ pravi jedan fajl sa svim stvarima i slikama u Preuzimanjima (Download); ime ima datum i vreme. Ako jednom izabereš „Fascikla za kopiju“, izvoz ide pravo u tu fasciklu na telefonu (Chrome jednom pita „Dozvoli“); tamo se čuvaju poslednje 3 kopije, starije se same brišu, a „Ne koristi fasciklu“ vraća preuzimanje. Odatle ga prebaci na Google Drive (Drive → ＋ → Otpremi → Download → izaberi fajl), da kopija bude i van telefona. Dok je kopija manja od 45 MB, „Podeli“ je šalje pravo na Drive ili mejlom; veću telefon ne pušta kroz meni za deljenje, pa se tada „Podeli“ ne prikazuje. „Rezervna kopija - uvezi“ vraća podatke iz kopije (.json ili .txt). Korpa i Gemini ključ ne ulaze u kopiju. Ako upis u memoriju telefona ikad ne uspe, gore odmah piše crveno „NIJE SAČUVANO!“.' },
     { t:'Dnevnik grešaka', c:'Kad se desi greška (npr. AI ne odgovori ili upis ne uspe), aplikacija je tiho zapiše. Tada u Podešavanjima, ispod broja verzije, sitno crveno piše koliko ih ima; dodir otvara dnevnik (Kopiraj / Obriši).' },
     { t:'Brojevi u podešavanjima', c:'Broj dana (podsetnik za bekap, korpa) menjaš u polju, pa dodirneš „Sačuvaj“ pored njega ili Enter. Gore se pojavi potvrda.' },
   ];
