@@ -263,17 +263,14 @@
 
   /* ---- v49: obaveštenja gore (kao Troškovi) ---- */
   :root{ --note-h:calc(100px + env(safe-area-inset-top,0px)); --pop-top:80px; }
-  #noteTop{ display:none; position:fixed; top:0; left:0; right:0; z-index:90; height:var(--note-h); padding:calc(8px + env(safe-area-inset-top,0px)) 12px 0; box-sizing:border-box; background:var(--bg); pointer-events:none; }
+  #noteTop{ display:none; position:fixed; top:0; left:0; right:0; z-index:500; padding:calc(8px + env(safe-area-inset-top,0px)) 12px 0; box-sizing:border-box; background:transparent; pointer-events:none; }
+  #noteTop .note-bar{ pointer-events:auto; cursor:pointer; touch-action:none; background:color-mix(in srgb, var(--note-c) 22%, var(--bg-card)); box-shadow:0 6px 22px rgba(0,0,0,.28); }   /* v2 */
   #noteTop.on{ display:block; }
   .note-bar{ --note-c:var(--green); max-width:520px; margin:0 auto; height:92px; box-sizing:border-box; display:flex; align-items:center; gap:12px; padding:10px 14px; border-radius:14px; background:color-mix(in srgb, var(--note-c) 25%, var(--bg)); border:1.5px solid color-mix(in srgb, var(--note-c) 55%, var(--bg)); color:var(--text); font-family:var(--font-ui); font-size:21px; font-weight:600; line-height:1.2; overflow:hidden; }
   .note-bar.warn{ --note-c:var(--coral); }
   .note-bar .note-ic{ flex:none; width:40px; height:40px; box-sizing:border-box; border-radius:50%; border:2px solid var(--note-c); color:var(--note-c); display:flex; align-items:center; justify-content:center; }
   .note-bar .note-tx{ min-width:0; flex:1; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow-wrap:anywhere; }
   .note-bar.warn .note-tx{ font-size:17px; -webkit-line-clamp:3; }
-  body.noting #app{ padding-top:var(--note-h); }
-  body.noting #app .topbar{ top:var(--note-h); }
-  body.noting .chat-overlay, body.noting .settings-screen{ top:var(--note-h); }
-  body.noting .modal.full, body.noting .form-full{ top:var(--note-h); height:calc(100% - var(--note-h)); max-height:calc(100% - var(--note-h)); }
   /* ---- v49: iskačući prozori gore, ispod zamrznutog zaglavlja (--pop-top meri updatePopTop) ---- */
   .modal-backdrop .modal:not(.full):not(.form-full){ top:var(--pop-top); transform:translateX(-50%); max-height:calc(100% - var(--pop-top) - 16px); padding-bottom:22px; }
   .home-sheet-bg{ align-items:flex-start; padding-top:var(--pop-top); box-sizing:border-box; }
@@ -753,7 +750,6 @@ body.selecting .list-area{ padding-bottom:110px; }
 .ai-srch{ display:flex; align-items:center; justify-content:center; gap:8px; width:100%; margin:12px 0 6px; padding:13px 14px; border-radius:14px; border:1px dashed var(--line); background:var(--bg-elevated); color:var(--green-deep); font-weight:600; font-size:14px; font-family:inherit; cursor:pointer; }
 .ai-srch.hot{ border-style:solid; border-color:var(--green-deep); background:color-mix(in srgb, var(--green-deep) 18%, var(--bg-elevated)); }
 #confirmBackdrop{ z-index:80; }
-body.noting .vw-screen, body.noting .cam-screen{ top:var(--note-h); }
 .ai-srch-err{ color:var(--coral); font-size:13px; margin:8px 2px; }
 </style>
 </head>
@@ -1241,11 +1237,13 @@ function loadSettings(){
 function getApiKey(){ const k=lsGet('gso:apiKey'); return (k && k.value) ? k.value : ''; }
 function setApiKey(v){ return persistChecked('gso:apiKey', v); }
 
-/* ---------- OBAVEŠTENJA (v49, kao Troškovi; Zoran 14.10.: pravougaoni prozor sa velikim tekstom) ----------
-   Uvek gore; ekran i otvoreni prozori se spuste ispod (body.noting, --note-h), ništa nije prekriveno.
-   Bez ✕: dodir ne zatvara, stoji 4 s (greška 6 s) i nestane sam; dok je prst na ekranu, sačeka da se podigne
-   (najviše još 4 s), da se ekran ne pomeri pod prstom. showBanner i showQuickToast idu ovde. */
-/* MODUL obavestenja v1 */
+/* ---------- OBAVEŠTENJA (v18: modul v3 — lebde gore preko naslova, ekran se ne pomera; dodir ili nagore = zatvori) ---------- */
+/* MODUL obavestenja v3 — izvor: Troškovi v49 (v2: Zakazivanje v96, v1: Apoteka v49)
+v3: obaveštenje gurnuto nagore (>30 px) odlazi; prati prst; manje ili nadole → vraća se (touch-action:none u CSS).
+Obaveštenja gore: showNote(tekst, {warn, ms}); 4 s / greška 6 s; bez ✕; čeka podignut prst.
+v2 (Zoran 6.12.2026): obaveštenje LEBDI preko gornjeg reda — ekran se NE spušta (v1 body.noting je trzao ekran, gubilo se
+mesto rada, red u izmeni padao pod tastaturu). Dodir na obaveštenje ga zatvara; dodir ne prolazi do dugmeta ispod; fokus ostaje.
+*/
 let _note = null, _noteTimer = null, _noteWait = false, _ptrDown = 0;
 document.addEventListener('pointerdown', ()=>{ _ptrDown++; }, true);
 const _notePtrUp = ()=>{ _ptrDown = Math.max(0, _ptrDown-1); if(_ptrDown===0 && _noteWait){ _noteWait = false; hideNote(); } };
@@ -1278,6 +1276,17 @@ function renderNote(){
       : '<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg>')
       + '</span><span class="note-tx"></span>';
     bar.querySelector('.note-tx').textContent = _note.text;
+    bar.addEventListener('mousedown', e=>e.preventDefault());   /* v2: fokus (tastatura) ostaje gde je bio */
+    bar.addEventListener('click', e=>{ e.stopPropagation(); if(bar._swiped) return; hideNote(); });   /* v2: dodir zatvara, ne prolazi ispod */
+    /* v3 (Zoran 7.12.2026): gurnuto nagore — obaveštenje prati prst i odlazi; malo pomeranje ili nadole — vraća se */
+    let y0 = null, dy = 0;
+    bar.addEventListener('pointerdown', e=>{ y0 = e.clientY; dy = 0; bar._swiped = false; bar.style.transition = 'none'; try{ bar.setPointerCapture(e.pointerId); }catch(x){} });
+    bar.addEventListener('pointermove', e=>{ if(y0 === null) return; dy = Math.min(0, e.clientY - y0); if(dy < -6) bar._swiped = true;
+      bar.style.transform = 'translateY(' + dy + 'px)'; bar.style.opacity = String(Math.max(0.2, 1 + dy / 160)); });
+    const end = ()=>{ if(y0 === null) return; y0 = null; bar.style.transition = 'transform .18s ease-out, opacity .18s ease-out';
+      if(dy < -30){ bar.style.transform = 'translateY(-140%)'; bar.style.opacity = '0'; setTimeout(()=>{ if(bar.isConnected) hideNote(); }, 180); }
+      else { bar.style.transform = ''; bar.style.opacity = ''; } };
+    bar.addEventListener('pointerup', end); bar.addEventListener('pointercancel', end);
     top.appendChild(bar);
   }
   updatePopTop();
@@ -1818,7 +1827,7 @@ function confirmDeleteItem(id, swapFromFn){
 }
 
 /* ---------- ADD / EDIT FORM (draft-based, da ne izgubi unos pri osvezavanju zbog fotografije) ---------- */
-const APP_VERSION = 17; /* svaka objava: +1, isti broj u linku ?v=N i u keš imenu sw.js */
+const APP_VERSION = 18; /* svaka objava: +1, isti broj u linku ?v=N i u keš imenu sw.js */
 /* MODUL ai-dnevnik v1 — izvor: Arhiva v174 (Podešavanja → AI obrada: trošak i poslednje obrade, probano 20.10.2026.)
 Upotreba (uz modul gemini v2):
   const log = [], t0 = Date.now();
@@ -3560,7 +3569,7 @@ function openHelpScreen(){
     { t:'Označavanje više stvari', c:'Dug pritisak na stvar je označi; dodirom označavaš još. Gore: ✕ završava (i „nazad“), „Izaberi sve“ desno označi sve (ponovo: „Poništi izbor“). Dole: Zakači/Otkači (na vrh spiska), Premesti u (fasciklu — lupa gore je brzo nađe — ili nova fascikla) i Izbriši (u korpu).' },
     { t:'Izmena podataka', c:'Dodir na polje: stari tekst se vidi osenčen, a kucanjem ili glasom upisuješ novo. Drugi dodir vraća stari tekst za izmenu dela. Taster za brisanje u praznom polju vraća na prethodno polje.' },
     { t:'Brisanje i korpa', c:'Povuci stvar ulevo → crveno dugme „Izbriši“, ili Obriši dole u kartici, ili više njih odjednom: dug pritisak → označi → Izbriši. Obrisano ide u korpu (Podešavanja → Korpa) i čeka zadati broj dana (podrazumevano 30), pa se samo trajno briše. U korpi izabereš stvari, pa „Vrati“ (sa svim podacima i slikama) ili „Obriši trajno“.' },
-    { t:'Obaveštenja', c:'Poruke se pojavljuju gore: zeleno kad je nešto urađeno, crveno kad nije uspelo. Nestanu same.' },
+    { t:'Obaveštenja', c:'Poruke se pojavljuju gore, preko naslova — ekran se ne pomera: zeleno kad je nešto urađeno, crveno kad nije uspelo. Nestanu same; dodir ili prevlačenje nagore ih odmah sklanja.' },
     { t:'Rezervna kopija', c:'Podaci se čuvaju samo u Chrome-u na ovom telefonu: kad se obrišu podaci sajta, nestaju. Podešavanja → Rezervna kopija: „Rezervna kopija - izvezi“ pravi jedan fajl sa svim stvarima i slikama u Preuzimanjima (Download); ime ima datum i vreme. Ako jednom izabereš „Fascikla za kopiju“, izvoz ide pravo u tu fasciklu na telefonu (Chrome jednom pita „Dozvoli“); tamo se čuvaju poslednje 3 kopije, starije se same brišu, a „Ne koristi fasciklu“ vraća preuzimanje. Odatle ga prebaci na Google Drive (Drive → ＋ → Otpremi → Download → izaberi fajl), da kopija bude i van telefona. Dok je kopija manja od 45 MB, „Podeli“ je šalje pravo na Drive ili mejlom; veću telefon ne pušta kroz meni za deljenje, pa se tada „Podeli“ ne prikazuje. „Rezervna kopija - uvezi“ vraća podatke iz kopije (.json ili .txt). Korpa i Gemini ključ ne ulaze u kopiju. Ako upis u memoriju telefona ikad ne uspe, gore odmah piše crveno „NIJE SAČUVANO!“.' },
     { t:'Dnevnik grešaka', c:'Kad se desi greška (npr. AI ne odgovori ili upis ne uspe), aplikacija je tiho zapiše. Tada u Podešavanjima, ispod broja verzije, sitno crveno piše koliko ih ima; dodir otvara dnevnik (Kopiraj / Obriši).' },
     { t:'Brojevi u podešavanjima', c:'Broj dana (podsetnik za bekap, korpa) menjaš u polju, pa dodirneš „Sačuvaj“ pored njega ili Enter. Gore se pojavi potvrda.' },
