@@ -1827,7 +1827,7 @@ function confirmDeleteItem(id, swapFromFn){
 }
 
 /* ---------- ADD / EDIT FORM (draft-based, da ne izgubi unos pri osvezavanju zbog fotografije) ---------- */
-const APP_VERSION = 18; /* svaka objava: +1, isti broj u linku ?v=N i u keš imenu sw.js */
+const APP_VERSION = 19; /* svaka objava: +1, isti broj u linku ?v=N i u keš imenu sw.js */
 /* MODUL ai-dnevnik v1 — izvor: Arhiva v174 (Podešavanja → AI obrada: trošak i poslednje obrade, probano 20.10.2026.)
 Upotreba (uz modul gemini v2):
   const log = [], t0 = Date.now();
@@ -2641,7 +2641,7 @@ function renderItemForm(){
     '<span class="cd-fullbar"><button type="button" class="cd-undo" id="mUndo" onclick="mestoUndo(-1)" aria-label="Poništi">↶</button>'+
     '<button type="button" class="cd-undo" id="mRedo" onclick="mestoUndo(1)" aria-label="Ponovi">↷</button>'+
     '<button type="button" class="cd-done" id="mSave" onclick="collapseMesto()">Sačuvaj</button></span></div>'+
-    '<textarea id="fMesto" rows="3" '+TA+' onfocus="expandMesto()" onclick="expandMesto()" oninput="mestoInput(this.value)" placeholder="npr. Spavaća soba, fioka noćnog ormarića, u plavoj fascikli">'+escapeHtml(formDraft.mesto)+'</textarea></div>'+
+    '<textarea id="fMesto" rows="3" '+TA+' onfocus="expandMesto()" onclick="mestoTap()" oninput="mestoInput(this.value)" placeholder="npr. Spavaća soba, fioka noćnog ormarića, u plavoj fascikli">'+escapeHtml(formDraft.mesto)+'</textarea></div>'+
     '</div>'+
     '<div class="modal-actions ff-foot cd-foot">'+
     '<button class="home-sq" onclick="openCamera()"><span class="sq-box">📷</span>Slikaj</button>'+
@@ -2706,10 +2706,22 @@ function cardStatusHtml(){
 }
 /* v3: dodir na „Gde se nalazi“ → polje preko celog ekrana (samo klasa — tekst i fokus se ne diraju, Gboard glas radi);
    „nazad“ ili Gotovo vraća karticu (jedan korak istorije). */
+/* v19 (Zoran 7.12.): dodir koji otvara beležnicu stavlja kursor na KRAJ teksta (ne gde je prst pao); sledeći dodiri u beležnici
+   stavljaju kursor tamo gde je dodir. Chrome postavlja kursor posle focus-a, pa se kraj postavlja još jednom na click tog istog dodira. */
+let mestoExpandAt = 0;
+function mestoCaretEnd(){
+  const ta = document.getElementById('fMesto'); if(!ta || document.activeElement !== ta) return;
+  const n = ta.value.length; try{ ta.setSelectionRange(n, n); }catch(e){} ta.scrollTop = ta.scrollHeight;
+}
+function mestoTap(){
+  if(!mestoFull) expandMesto();
+  if(Date.now() - mestoExpandAt < 400) mestoCaretEnd();
+}
 function expandMesto(){
   if(mestoFull || !formDraft) return;
   const m = document.querySelector('#formBackdrop .form-full'); if(!m) return;
   mestoFull = true; m.classList.add('mesto-full');
+  mestoExpandAt = Date.now(); mestoCaretEnd(); setTimeout(mestoCaretEnd, 0);
   mestoHist = mestoHist || { s:[formDraft.mesto], i:0 }; mestoFlush();
   updateMestoBar();
   mestoCloseFn = ()=>{
