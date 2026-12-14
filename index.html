@@ -1827,7 +1827,7 @@ function confirmDeleteItem(id, swapFromFn){
 }
 
 /* ---------- ADD / EDIT FORM (draft-based, da ne izgubi unos pri osvezavanju zbog fotografije) ---------- */
-const APP_VERSION = 19; /* svaka objava: +1, isti broj u linku ?v=N i u keš imenu sw.js */
+const APP_VERSION = 20; /* svaka objava: +1, isti broj u linku ?v=N i u keš imenu sw.js */
 /* MODUL ai-dnevnik v1 — izvor: Arhiva v174 (Podešavanja → AI obrada: trošak i poslednje obrade, probano 20.10.2026.)
 Upotreba (uz modul gemini v2):
   const log = [], t0 = Date.now();
@@ -3582,6 +3582,7 @@ function openHelpScreen(){
     { t:'Izmena podataka', c:'Dodir na polje: stari tekst se vidi osenčen, a kucanjem ili glasom upisuješ novo. Drugi dodir vraća stari tekst za izmenu dela. Taster za brisanje u praznom polju vraća na prethodno polje.' },
     { t:'Brisanje i korpa', c:'Povuci stvar ulevo → crveno dugme „Izbriši“, ili Obriši dole u kartici, ili više njih odjednom: dug pritisak → označi → Izbriši. Obrisano ide u korpu (Podešavanja → Korpa) i čeka zadati broj dana (podrazumevano 30), pa se samo trajno briše. U korpi izabereš stvari, pa „Vrati“ (sa svim podacima i slikama) ili „Obriši trajno“.' },
     { t:'Obaveštenja', c:'Poruke se pojavljuju gore, preko naslova — ekran se ne pomera: zeleno kad je nešto urađeno, crveno kad nije uspelo. Nestanu same; dodir ili prevlačenje nagore ih odmah sklanja.' },
+    { t:'Nova verzija', c:'Sa ikone se aplikacija otvara odmah, iz sačuvane kopije na telefonu, bez čekanja interneta. Nova verzija se u pozadini preuzme i vidi se od sledećeg otvaranja. Link iz poruke posle objave (sa ?v=broj) odmah otvara najnoviju verziju.' },
     { t:'Rezervna kopija', c:'Podaci se čuvaju samo u Chrome-u na ovom telefonu: kad se obrišu podaci sajta, nestaju. Podešavanja → Rezervna kopija: „Rezervna kopija - izvezi“ pravi jedan fajl sa svim stvarima i slikama u Preuzimanjima (Download); ime ima datum i vreme. Ako jednom izabereš „Fascikla za kopiju“, izvoz ide pravo u tu fasciklu na telefonu (Chrome jednom pita „Dozvoli“); tamo se čuvaju poslednje 3 kopije, starije se same brišu, a „Ne koristi fasciklu“ vraća preuzimanje. Odatle ga prebaci na Google Drive (Drive → ＋ → Otpremi → Download → izaberi fajl), da kopija bude i van telefona. Dok je kopija manja od 45 MB, „Podeli“ je šalje pravo na Drive ili mejlom; veću telefon ne pušta kroz meni za deljenje, pa se tada „Podeli“ ne prikazuje. „Rezervna kopija - uvezi“ vraća podatke iz kopije (.json ili .txt). Korpa i Gemini ključ ne ulaze u kopiju. Ako upis u memoriju telefona ikad ne uspe, gore odmah piše crveno „NIJE SAČUVANO!“.' },
     { t:'Dnevnik grešaka', c:'Kad se desi greška (npr. AI ne odgovori ili upis ne uspe), aplikacija je tiho zapiše. Tada u Podešavanjima, ispod broja verzije, sitno crveno piše koliko ih ima; dodir otvara dnevnik (Kopiraj / Obriši).' },
     { t:'Brojevi u podešavanjima', c:'Broj dana (podsetnik za bekap, korpa) menjaš u polju, pa dodirneš „Sačuvaj“ pored njega ili Enter. Gore se pojavi potvrda.' },
